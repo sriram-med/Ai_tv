@@ -1,4 +1,4 @@
-name: AI TV 2.2.0 hotfix full APK
+name: AI TV signed production release
 on:
   workflow_call:
   workflow_dispatch:
@@ -8,7 +8,7 @@ on:
 permissions:
   contents: write
 concurrency:
-  group: ai-tv-v2.2.0-stable
+  group: ai-tv-stable
   cancel-in-progress: true
 jobs:
   full-release:
@@ -117,19 +117,19 @@ jobs:
           cp upstream/LICENSE UPSTREAM-LICENSE.txt
           cp upstream/NOTICE UPSTREAM-NOTICE.txt
           cp vendor/recommenders/LICENSE RECOMMENDERS-LICENSE.txt
-      - name: Verify upgrade signing against installed preview
+      - name: Verify upgrade signing against AI TV 2.2.0
         run: |
           set -euo pipefail
           curl -fL --retry 3 -o "$RUNNER_TEMP/previous-preview.apk" \
-            https://github.com/sriram-med/Ai_tv/releases/download/ai-tv-v1.7.4-oss-preview/ai-tv-upstream-preview.apk
+            https://github.com/sriram-med/Ai_tv/releases/download/ai-tv-v2.2.0/ai-tv.apk
           OLD=$("$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "$RUNNER_TEMP/previous-preview.apk" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {print $2; exit}')
           NEW=$("$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs ai-tv.apk | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {print $2; exit}')
           test -n "$OLD" && test "$OLD" = "$NEW"
-          echo "Existing-preview signing key matches stable APK."
+          echo "AI TV 2.2.0 and the candidate use the same signing key."
       - name: Upload stable signed APK for installation
         uses: actions/upload-artifact@v4
         with:
-          name: ai-tv-v2.2.0-signed
+          name: ai-tv-${{ env.VERSION_NAME }}-signed
           path: |
             ai-tv.apk
             ai-tv.apk.sha256
@@ -141,7 +141,7 @@ jobs:
       - name: Enable hardware acceleration
         run: |
           if test -e /dev/kvm; then sudo chmod 666 /dev/kvm; fi
-      - name: Boot Android TV and test signed preview
+      - name: Boot Android TV and verify upgrade from AI TV 2.2.0
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 30
@@ -156,7 +156,7 @@ jobs:
           disable-animations: true
           script: |
             set -eu
-            curl -fL --retry 3 -o /tmp/ai-tv-upstream-preview.apk "https://github.com/sriram-med/Ai_tv/releases/download/ai-tv-v1.7.4-oss-preview/ai-tv-upstream-preview.apk"
+            curl -fL --retry 3 -o /tmp/ai-tv-upstream-preview.apk "https://github.com/sriram-med/Ai_tv/releases/download/ai-tv-v2.2.0/ai-tv.apk"
             adb install -r /tmp/ai-tv-upstream-preview.apk
             cp ai-tv.apk /tmp/ai-tv-hotfix.apk
             adb install -r /tmp/ai-tv-hotfix.apk
