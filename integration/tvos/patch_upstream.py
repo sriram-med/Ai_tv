@@ -400,6 +400,29 @@ helper = r'''
 
 
 '''
+modern_search = 'final EditText queryEdit;' in data and 'final Activity a;' in data
+if modern_search:
+    original_header = """        keyScroll.setVisibility(View.GONE);
+        queryView.setText("AI DISCOVERY");
+        queryView.setTextColor(0xFFB8FFF0);
+        queryView.setAlpha(1f);
+        LinearLayout col = (LinearLayout) keyScroll.getParent();"""
+    modern_header = """        ((View) queryPill.getParent()).setVisibility(View.GONE);
+        tabScroll.setVisibility(View.GONE);
+        tabDivider.setVisibility(View.GONE);
+        LinearLayout col = (LinearLayout) results.getParent();"""
+    assert helper.count(original_header) == 1
+    helper = helper.replace(original_header, modern_header, 1)
+    helper = helper.replace('        queryView.setEllipsize(TextUtils.TruncateAt.END);\n', '')
+    helper = helper.replace('a.dp(', 'dp(').replace('a.dockOuter', 'dp(8)').replace('a.handler', 'host.handler()')
+    helper = helper.replace('    private boolean aiMode, syncingAiInput;', """    private View key(String label, int width, Runnable click) {
+        View button = chip(label, click);
+        button.setLayoutParams(new LinearLayout.LayoutParams(width, dp(32)));
+        button.setPadding(0, 0, 0, 0);
+        return button;
+    }
+
+    private boolean aiMode, syncingAiInput;""", 1)
 data = data.replace(anchor, helper + anchor)
 # Compact TV spacing keeps the first poster labels visible below two toolbar rows.
 data=data.replace('h.setPadding(a.dockOuter, a.dp(14), 0, a.dp(2));','h.setPadding(a.dockOuter, a.dp(aiMode?6:14), 0, a.dp(2));')
@@ -428,6 +451,37 @@ data = data.replace('        View f = a.getCurrentFocus();\n        if (mic != n
 data = data.replace('        if (k == KeyEvent.KEYCODE_DEL) {',
     '        if (aiMode && a.getCurrentFocus() == aiSearchInput && k != KeyEvent.KEYCODE_SEARCH && k != KeyEvent.KEYCODE_VOICE_ASSIST) return false;\n        if (k == KeyEvent.KEYCODE_DEL) {', 1)
 
+if modern_search:
+    anchor = '        render();\n        String q = q();'
+    assert data.count(anchor) == 1
+    data = data.replace(anchor, """        render();
+        if (aiMode && !selectedLanguage.isEmpty()) {
+            if (q().length() >= 2) host.handler().postDelayed(fetch, DEBOUNCE_MS);
+            return;
+        }
+        String q = q();""", 1)
+    anchor = '        showQuery();\n        host.handler().removeCallbacks(fetch);'
+    assert data.count(anchor) == 1
+    data = data.replace(anchor, """        showQuery();
+        if (aiMode && aiSearchInput != null && !aiSearchInput.getText().toString().equals(query.toString())) {
+            syncingAiInput = true;
+            try {
+                aiSearchInput.setText(query.toString());
+                aiSearchInput.setSelection(aiSearchInput.length());
+            } finally {
+                syncingAiInput = false;
+            }
+        }
+        host.handler().removeCallbacks(fetch);""", 1)
+    data = data.replace('    void rebuildTabs(String q, Map<String, List<Search.InAppResult>> groupedInApp) {',
+        '    void rebuildTabs(String q, Map<String, List<Search.InAppResult>> groupedInApp) {\n        if (aiMode) return;', 1)
+    anchor = 'boolean dispatch(KeyEvent ev)'
+    start = data.index(anchor)
+    end = data.index('    LinearLayout firstRow()', start)
+    keys = data[start:end]
+    keys = keys.replace('queryPill.requestFocus();', '(aiMode && aiSearchInput != null ? aiSearchInput : queryPill).requestFocus();')
+    data = data[:start] + keys + data[end:]
+
 # Upstream already includes provider artwork. Place the actual JustWatch IMDb rating
 # in the poster overlay; unknown values remain absent rather than invented.
 anchor = "        art.addView(logos, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,\n                Gravity.BOTTOM | Gravity.START));"
@@ -447,6 +501,8 @@ badge = r'''
             art.addView(imdbBadge, scoreP);
         }
 '''
+if modern_search:
+    badge = badge.replace('a.dp(', 'dp(').replace('a.text(', 'text(')
 data = data.replace(anchor, anchor + "\n" + badge)
 search.write_text(data)
 # Nuvio and Stremio remain individually selectable when both are installed.
@@ -511,9 +567,15 @@ scene.write_text(scene_code)
 # The user can select Aurora as Home through Android settings, without ADB changes.
 settings = dest / "SettingsActivity.java"
 settings_text = settings.read_text()
-cyt_start = '        section(tr("CLEANYOURTV (BETA)", "CLEANYOURTV (BETA)"));'
+cyt_starts = (
+    '        section(tr("CLEANYOURTV (BETA)", "CLEANYOURTV (BETA)"));',
+    '        section(I18n.resourceString(SettingsActivity.this, R.string.text_cleanyourtv_beta));',
+)
 cyt_end = '        // Expensive PackageManager scans (launchers, debloat status) run off the UI thread'
-assert settings_text.count(cyt_start) == 1 and settings_text.count(cyt_end) == 1
+assert sum(settings_text.count(marker) for marker in cyt_starts) == 1, "Unexpected CleanYourTV section header"
+assert settings_text.count(cyt_end) == 1, "Unexpected CleanYourTV section boundary"
+cyt_start = next(marker for marker in cyt_starts if marker in settings_text)
+assert settings_text.index(cyt_start) < settings_text.index(cyt_end), "Unexpected CleanYourTV section order"
 settings_text = settings_text.replace(cyt_start,
     '        if (false) { // AI TV preview: disable destructive stock-launcher debloat controls\n' + cyt_start)
 settings_text = settings_text.replace(cyt_end, '        }\n\n' + cyt_end)
@@ -526,29 +588,56 @@ scene_code = scene_code.replace('LinearLayout aiSceneButton = new LinearLayout(h
                                 'aiSceneButton = new LinearLayout(host);')
 scene_code = scene_code.replace('    boolean dispatchKey(KeyEvent ev) {',
     '    private LinearLayout aiSceneButton;\n\n    boolean dispatchKey(KeyEvent ev) {')
-scene_code = scene_code.replace('f == whoBar || f == weatherBtn || f == moonBtn',
-                                'f == whoBar || f == weatherBtn || f == aiSceneButton || f == moonBtn')
-scene_code = scene_code.replace('else moonBtn.requestFocus();', 'else aiSceneButton.requestFocus();')
-scene_code = scene_code.replace('} else if (f == weatherBtn) {\n                        moonBtn.requestFocus();',
-    '} else if (f == weatherBtn) {\n                        aiSceneButton.requestFocus();\n                    } else if (f == aiSceneButton) {\n                        moonBtn.requestFocus();')
-scene_code = scene_code.replace('if (f == moonBtn) {\n                        if (wxVisible)',
-    'if (f == moonBtn) {\n                        aiSceneButton.requestFocus();\n                    } else if (f == aiSceneButton) {\n                        if (wxVisible)')
+if 'boolean searchVisible = searchBtn' in scene_code:
+    start = scene_code.index('        // Top Bar navigation')
+    end = scene_code.index('            if (k == KeyEvent.KEYCODE_DPAD_DOWN)', start)
+    nav = scene_code[start:end]
+
+    def replace_nav_once(old, new):
+        global nav
+        assert nav.count(old) == 1, "Upstream changed top bar navigation"
+        nav = nav.replace(old, new, 1)
+
+    replace_nav_once('f == searchBtn || f == moonBtn',
+                     'f == searchBtn || f == aiSceneButton || f == moonBtn')
+    assert nav.count('else moonBtn.requestFocus();') == 2
+    nav = nav.replace('else moonBtn.requestFocus();', 'else aiSceneButton.requestFocus();')
+    replace_nav_once('                    } else if (f == searchBtn) {\n                        moonBtn.requestFocus();',
+                     '                    } else if (f == searchBtn) {\n                        aiSceneButton.requestFocus();\n'
+                     '                    } else if (f == aiSceneButton) {\n                        moonBtn.requestFocus();')
+    replace_nav_once('                    if (f == moonBtn) {\n                        if (searchVisible)',
+                     '                    if (f == moonBtn) {\n                        aiSceneButton.requestFocus();\n'
+                     '                    } else if (f == aiSceneButton) {\n                        if (searchVisible)')
+    scene_code = scene_code[:start] + nav + scene_code[end:]
+else:
+    scene_code = scene_code.replace('f == whoBar || f == weatherBtn || f == moonBtn',
+                                    'f == whoBar || f == weatherBtn || f == aiSceneButton || f == moonBtn')
+    scene_code = scene_code.replace('else moonBtn.requestFocus();', 'else aiSceneButton.requestFocus();')
+    scene_code = scene_code.replace('} else if (f == weatherBtn) {\n                        moonBtn.requestFocus();',
+        '} else if (f == weatherBtn) {\n                        aiSceneButton.requestFocus();\n                    } else if (f == aiSceneButton) {\n                        moonBtn.requestFocus();')
+    scene_code = scene_code.replace('if (f == moonBtn) {\n                        if (wxVisible)',
+        'if (f == moonBtn) {\n                        aiSceneButton.requestFocus();\n                    } else if (f == aiSceneButton) {\n                        if (wxVisible)')
 scene.write_text(scene_code)
 
-# Retain the downloaded package across the Android permission round-trip.
+# Recent upstream versions already handle the permission return in their
+# foreground installer dialog. Retain AI TV's legacy fallback only where needed.
 content = updater.read_text()
-content = content.replace('    private static final String PREF_NAME',
-    '    private static final String PENDING_INSTALL = "pending_install_permission";\n    private static final String PREF_NAME', 1)
+modern_installer = 'private static void launchSystemInstallerIntent(' in content
+if not modern_installer:
+    assert 'private static void installWithPackageInstaller(' in content, "Unrecognized updater install flow"
+    content = content.replace('    private static final String PREF_NAME',
+        '    private static final String PENDING_INSTALL = "pending_install_permission";\n    private static final String PREF_NAME', 1)
 content = content.replace('if (name.endsWith(".apk") && !dl.isEmpty())',
     'if ("ai-tv.apk".equals(name) && dl.startsWith("https://github.com/sriram-med/Ai_tv/releases/download/"))')
 content = content.replace('String apkUrl = GITHUB_FALLBACK_APK;', 'String apkUrl = "";')
 content = content.replace('                prefs(appCtx).edit()\n',
     '                if (apkUrl.isEmpty()) throw new Exception("Release has no AI TV APK");\n                prefs(appCtx).edit()\n', 1)
-content = content.replace('                try {\n                    Intent permIntent',
-    '                prefs(activity).edit().putBoolean(PENDING_INSTALL, true).putString("pending_apk",apkFile.getAbsolutePath()).apply();\n                try {\n                    Intent permIntent', 1)
-content = content.replace('                } catch (Throwable ignored) {\n                }\n                return;\n            }\n\n            PackageInstaller pi',
-    '                } catch (Throwable unavailable) {\n                    prefs(activity).edit().remove(PENDING_INSTALL).apply();\n                    Toast.makeText(activity, "Open Android Settings and allow AI TV to install apps, then retry Updates.", Toast.LENGTH_LONG).show();\n                }\n                return;\n            }\n            prefs(activity).edit().remove(PENDING_INSTALL).apply();\n\n            PackageInstaller pi', 1)
-method = r'''    /** Resume only an install explicitly requested before opening Android permission settings. */
+if not modern_installer:
+    content = content.replace('                try {\n                    Intent permIntent',
+        '                prefs(activity).edit().putBoolean(PENDING_INSTALL, true).putString("pending_apk",apkFile.getAbsolutePath()).apply();\n                try {\n                    Intent permIntent', 1)
+    content = content.replace('                } catch (Throwable ignored) {\n                }\n                return;\n            }\n\n            PackageInstaller pi',
+        '                } catch (Throwable unavailable) {\n                    prefs(activity).edit().remove(PENDING_INSTALL).apply();\n                    Toast.makeText(activity, "Open Android Settings and allow AI TV to install apps, then retry Updates.", Toast.LENGTH_LONG).show();\n                }\n                return;\n            }\n            prefs(activity).edit().remove(PENDING_INSTALL).apply();\n\n            PackageInstaller pi', 1)
+    method = r'''    /** Resume only an install explicitly requested before opening Android permission settings. */
     public static void resumePendingInstall(Activity activity) {
         if (!prefs(activity).getBoolean(PENDING_INSTALL, false)) return;
         if (Build.VERSION.SDK_INT >= 26 && !activity.getPackageManager().canRequestPackageInstalls()) return;
@@ -562,20 +651,22 @@ method = r'''    /** Resume only an install explicitly requested before opening 
     }
 
 '''
-content = content.replace('    private static void copyFile(', method + '    private static void copyFile(', 1)
+    content = content.replace('    private static void copyFile(', method + '    private static void copyFile(', 1)
 content = content.replace('"Could not check for updates.",', '"Could not check for updates: " + errorMsg,')
-content = content.replace('            } else if (status == PackageInstaller.STATUS_SUCCESS) {',
-    '            } else if (status != PackageInstaller.STATUS_SUCCESS) {\n                Toast.makeText(context, "Update not installed: " + intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE), Toast.LENGTH_LONG).show();\n            } else if (status == PackageInstaller.STATUS_SUCCESS) {')
+if not modern_installer:
+    content = content.replace('            } else if (status == PackageInstaller.STATUS_SUCCESS) {',
+        '            } else if (status != PackageInstaller.STATUS_SUCCESS) {\n                Toast.makeText(context, "Update not installed: " + intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE), Toast.LENGTH_LONG).show();\n            } else if (status == PackageInstaller.STATUS_SUCCESS) {')
 auto_dialog='                showUpdateAvailableDialog(\n                        activity,\n                        latestVersion,\n                        downloadUrl,\n                        getCachedChangelog(activity),\n                        null);'
 assert auto_dialog in content
 content=content.replace(auto_dialog,'                downloadAndInstall(activity, downloadUrl, latestVersion, true, null);',1)
 updater.write_text(content)
-for activity in [main, settings]:
-    code = activity.read_text()
-    assert code.count('        super.onResume();') == 1
-    code = code.replace('        super.onResume();',
-        '        super.onResume();\n        AppUpdater.resumePendingInstall(this);', 1)
-    activity.write_text(code)
+if not modern_installer:
+    for activity in [main, settings]:
+        code = activity.read_text()
+        assert code.count('        super.onResume();') == 1
+        code = code.replace('        super.onResume();',
+            '        super.onResume();\n        AppUpdater.resumePendingInstall(this);', 1)
+        activity.write_text(code)
 
 # Apache-2.0 requires a clear change notice on modified source files.
 for edited in [main, search, updater, settings, scene]:
