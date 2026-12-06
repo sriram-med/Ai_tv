@@ -511,9 +511,15 @@ scene.write_text(scene_code)
 # The user can select Aurora as Home through Android settings, without ADB changes.
 settings = dest / "SettingsActivity.java"
 settings_text = settings.read_text()
-cyt_start = '        section(tr("CLEANYOURTV (BETA)", "CLEANYOURTV (BETA)"));'
+cyt_starts = (
+    '        section(tr("CLEANYOURTV (BETA)", "CLEANYOURTV (BETA)"));',
+    '        section(I18n.resourceString(SettingsActivity.this, R.string.text_cleanyourtv_beta));',
+)
 cyt_end = '        // Expensive PackageManager scans (launchers, debloat status) run off the UI thread'
-assert settings_text.count(cyt_start) == 1 and settings_text.count(cyt_end) == 1
+assert sum(settings_text.count(marker) for marker in cyt_starts) == 1, "Unexpected CleanYourTV section header"
+assert settings_text.count(cyt_end) == 1, "Unexpected CleanYourTV section boundary"
+cyt_start = next(marker for marker in cyt_starts if marker in settings_text)
+assert settings_text.index(cyt_start) < settings_text.index(cyt_end), "Unexpected CleanYourTV section order"
 settings_text = settings_text.replace(cyt_start,
     '        if (false) { // AI TV preview: disable destructive stock-launcher debloat controls\n' + cyt_start)
 settings_text = settings_text.replace(cyt_end, '        }\n\n' + cyt_end)
@@ -526,13 +532,35 @@ scene_code = scene_code.replace('LinearLayout aiSceneButton = new LinearLayout(h
                                 'aiSceneButton = new LinearLayout(host);')
 scene_code = scene_code.replace('    boolean dispatchKey(KeyEvent ev) {',
     '    private LinearLayout aiSceneButton;\n\n    boolean dispatchKey(KeyEvent ev) {')
-scene_code = scene_code.replace('f == whoBar || f == weatherBtn || f == moonBtn',
-                                'f == whoBar || f == weatherBtn || f == aiSceneButton || f == moonBtn')
-scene_code = scene_code.replace('else moonBtn.requestFocus();', 'else aiSceneButton.requestFocus();')
-scene_code = scene_code.replace('} else if (f == weatherBtn) {\n                        moonBtn.requestFocus();',
-    '} else if (f == weatherBtn) {\n                        aiSceneButton.requestFocus();\n                    } else if (f == aiSceneButton) {\n                        moonBtn.requestFocus();')
-scene_code = scene_code.replace('if (f == moonBtn) {\n                        if (wxVisible)',
-    'if (f == moonBtn) {\n                        aiSceneButton.requestFocus();\n                    } else if (f == aiSceneButton) {\n                        if (wxVisible)')
+if 'boolean searchVisible = searchBtn' in scene_code:
+    start = scene_code.index('        // Top Bar navigation')
+    end = scene_code.index('            if (k == KeyEvent.KEYCODE_DPAD_DOWN)', start)
+    nav = scene_code[start:end]
+
+    def replace_nav_once(old, new):
+        global nav
+        assert nav.count(old) == 1, "Upstream changed top bar navigation"
+        nav = nav.replace(old, new, 1)
+
+    replace_nav_once('f == searchBtn || f == moonBtn',
+                     'f == searchBtn || f == aiSceneButton || f == moonBtn')
+    assert nav.count('else moonBtn.requestFocus();') == 2
+    nav = nav.replace('else moonBtn.requestFocus();', 'else aiSceneButton.requestFocus();')
+    replace_nav_once('                    } else if (f == searchBtn) {\n                        moonBtn.requestFocus();',
+                     '                    } else if (f == searchBtn) {\n                        aiSceneButton.requestFocus();\n'
+                     '                    } else if (f == aiSceneButton) {\n                        moonBtn.requestFocus();')
+    replace_nav_once('                    if (f == moonBtn) {\n                        if (searchVisible)',
+                     '                    if (f == moonBtn) {\n                        aiSceneButton.requestFocus();\n'
+                     '                    } else if (f == aiSceneButton) {\n                        if (searchVisible)')
+    scene_code = scene_code[:start] + nav + scene_code[end:]
+else:
+    scene_code = scene_code.replace('f == whoBar || f == weatherBtn || f == moonBtn',
+                                    'f == whoBar || f == weatherBtn || f == aiSceneButton || f == moonBtn')
+    scene_code = scene_code.replace('else moonBtn.requestFocus();', 'else aiSceneButton.requestFocus();')
+    scene_code = scene_code.replace('} else if (f == weatherBtn) {\n                        moonBtn.requestFocus();',
+        '} else if (f == weatherBtn) {\n                        aiSceneButton.requestFocus();\n                    } else if (f == aiSceneButton) {\n                        moonBtn.requestFocus();')
+    scene_code = scene_code.replace('if (f == moonBtn) {\n                        if (wxVisible)',
+        'if (f == moonBtn) {\n                        aiSceneButton.requestFocus();\n                    } else if (f == aiSceneButton) {\n                        if (wxVisible)')
 scene.write_text(scene_code)
 
 # Retain the downloaded package across the Android permission round-trip.
