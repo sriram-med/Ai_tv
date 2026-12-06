@@ -400,6 +400,29 @@ helper = r'''
 
 
 '''
+modern_search = 'final EditText queryEdit;' in data and 'final Activity a;' in data
+if modern_search:
+    original_header = """        keyScroll.setVisibility(View.GONE);
+        queryView.setText("AI DISCOVERY");
+        queryView.setTextColor(0xFFB8FFF0);
+        queryView.setAlpha(1f);
+        LinearLayout col = (LinearLayout) keyScroll.getParent();"""
+    modern_header = """        ((View) queryPill.getParent()).setVisibility(View.GONE);
+        tabScroll.setVisibility(View.GONE);
+        tabDivider.setVisibility(View.GONE);
+        LinearLayout col = (LinearLayout) results.getParent();"""
+    assert helper.count(original_header) == 1
+    helper = helper.replace(original_header, modern_header, 1)
+    helper = helper.replace('        queryView.setEllipsize(TextUtils.TruncateAt.END);\n', '')
+    helper = helper.replace('a.dp(', 'dp(').replace('a.dockOuter', 'dp(8)').replace('a.handler', 'host.handler()')
+    helper = helper.replace('    private boolean aiMode, syncingAiInput;', """    private View key(String label, int width, Runnable click) {
+        View button = chip(label, click);
+        button.setLayoutParams(new LinearLayout.LayoutParams(width, dp(32)));
+        button.setPadding(0, 0, 0, 0);
+        return button;
+    }
+
+    private boolean aiMode, syncingAiInput;""", 1)
 data = data.replace(anchor, helper + anchor)
 # Compact TV spacing keeps the first poster labels visible below two toolbar rows.
 data=data.replace('h.setPadding(a.dockOuter, a.dp(14), 0, a.dp(2));','h.setPadding(a.dockOuter, a.dp(aiMode?6:14), 0, a.dp(2));')
@@ -428,6 +451,37 @@ data = data.replace('        View f = a.getCurrentFocus();\n        if (mic != n
 data = data.replace('        if (k == KeyEvent.KEYCODE_DEL) {',
     '        if (aiMode && a.getCurrentFocus() == aiSearchInput && k != KeyEvent.KEYCODE_SEARCH && k != KeyEvent.KEYCODE_VOICE_ASSIST) return false;\n        if (k == KeyEvent.KEYCODE_DEL) {', 1)
 
+if modern_search:
+    anchor = '        render();\n        String q = q();'
+    assert data.count(anchor) == 1
+    data = data.replace(anchor, """        render();
+        if (aiMode && !selectedLanguage.isEmpty()) {
+            if (q().length() >= 2) host.handler().postDelayed(fetch, DEBOUNCE_MS);
+            return;
+        }
+        String q = q();""", 1)
+    anchor = '        showQuery();\n        host.handler().removeCallbacks(fetch);'
+    assert data.count(anchor) == 1
+    data = data.replace(anchor, """        showQuery();
+        if (aiMode && aiSearchInput != null && !aiSearchInput.getText().toString().equals(query.toString())) {
+            syncingAiInput = true;
+            try {
+                aiSearchInput.setText(query.toString());
+                aiSearchInput.setSelection(aiSearchInput.length());
+            } finally {
+                syncingAiInput = false;
+            }
+        }
+        host.handler().removeCallbacks(fetch);""", 1)
+    data = data.replace('    void rebuildTabs(String q, Map<String, List<Search.InAppResult>> groupedInApp) {',
+        '    void rebuildTabs(String q, Map<String, List<Search.InAppResult>> groupedInApp) {\n        if (aiMode) return;', 1)
+    anchor = 'boolean dispatch(KeyEvent ev)'
+    start = data.index(anchor)
+    end = data.index('    LinearLayout firstRow()', start)
+    keys = data[start:end]
+    keys = keys.replace('queryPill.requestFocus();', '(aiMode && aiSearchInput != null ? aiSearchInput : queryPill).requestFocus();')
+    data = data[:start] + keys + data[end:]
+
 # Upstream already includes provider artwork. Place the actual JustWatch IMDb rating
 # in the poster overlay; unknown values remain absent rather than invented.
 anchor = "        art.addView(logos, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,\n                Gravity.BOTTOM | Gravity.START));"
@@ -447,6 +501,8 @@ badge = r'''
             art.addView(imdbBadge, scoreP);
         }
 '''
+if modern_search:
+    badge = badge.replace('a.dp(', 'dp(').replace('a.text(', 'text(')
 data = data.replace(anchor, anchor + "\n" + badge)
 search.write_text(data)
 # Nuvio and Stremio remain individually selectable when both are installed.
