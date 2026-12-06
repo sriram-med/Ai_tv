@@ -410,7 +410,12 @@ if modern_search:
     modern_header = """        ((View) queryPill.getParent()).setVisibility(View.GONE);
         tabScroll.setVisibility(View.GONE);
         tabDivider.setVisibility(View.GONE);
-        LinearLayout col = (LinearLayout) results.getParent();"""
+        LinearLayout col = (LinearLayout) results.getParent();
+        FrameLayout.LayoutParams panel = (FrameLayout.LayoutParams) col.getLayoutParams();
+        panel.width = ViewGroup.LayoutParams.MATCH_PARENT;
+        panel.height = ViewGroup.LayoutParams.MATCH_PARENT;
+        panel.setMargins(dp(20), dp(14), dp(20), dp(14));
+        col.setLayoutParams(panel);"""
     assert helper.count(original_header) == 1
     helper = helper.replace(original_header, modern_header, 1)
     title_anchor = '        LinearLayout bar = new LinearLayout(a);'
@@ -461,6 +466,11 @@ data = data.replace('        if (k == KeyEvent.KEYCODE_DEL) {',
     '        if (aiMode && a.getCurrentFocus() == aiSearchInput && k != KeyEvent.KEYCODE_SEARCH && k != KeyEvent.KEYCODE_VOICE_ASSIST) return false;\n        if (k == KeyEvent.KEYCODE_DEL) {', 1)
 
 if modern_search:
+    data = data.replace('hs.setPadding(dp(22), dp(8), dp(22), dp(8));',
+        'hs.setPadding(dp(22), dp(aiMode ? 3 : 8), dp(22), dp(aiMode ? 3 : 8));', 1)
+    data = data.replace('height + dp(16)', 'height + dp(aiMode ? 8 : 16)', 1)
+    data = data.replace('t.setPadding(dp(22), dp(20), dp(22), 0);',
+        't.setPadding(dp(22), dp(aiMode ? 6 : 20), dp(22), 0);', 1)
     anchor = '        render();\n        String q = q();'
     assert data.count(anchor) == 1
     data = data.replace(anchor, """        render();
