@@ -7,6 +7,12 @@ src = Path('upstream/src/com/techpp/glass')
 scene = (src / 'SceneHome.java').read_text()
 nav = scene.split('        // Top Bar navigation', 1)[1].split('            if (k == KeyEvent.KEYCODE_DPAD_DOWN)', 1)[0]
 updater = (src / 'AppUpdater.java').read_text()
+if 'private static void launchSystemInstallerIntent(' in updater:
+    assert 'addOnWindowFocusChangeListener' in updater
+    assert 'resumePendingInstall' not in updater
+else:
+    assert 'resumePendingInstall' in updater
+    assert 'installWithPackageInstaller(activity, apk);' in updater
 versions = updater.split('    public static String cleanVersion', 1)[1].split('    /**\n     * Queries GitHub', 1)[0]
 java = '''public class Regression {
 static class View {
