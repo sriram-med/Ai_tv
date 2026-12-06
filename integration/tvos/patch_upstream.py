@@ -413,6 +413,15 @@ if modern_search:
         LinearLayout col = (LinearLayout) results.getParent();"""
     assert helper.count(original_header) == 1
     helper = helper.replace(original_header, modern_header, 1)
+    title_anchor = '        LinearLayout bar = new LinearLayout(a);'
+    assert helper.count(title_anchor) >= 1
+    helper = helper.replace(title_anchor, """        TextView aiHeading = text(15, Ui.font(a, "semibold"), 1f);
+        aiHeading.setText("AI DISCOVERY");
+        aiHeading.setTextColor(0xFFB8FFF0);
+        if (android.os.Build.VERSION.SDK_INT >= 28) aiHeading.setAccessibilityHeading(true);
+        aiHeading.setPadding(0, 0, 0, dp(3));
+        aiSearchChrome.addView(aiHeading);
+        LinearLayout bar = new LinearLayout(a);""", 1)
     helper = helper.replace('        queryView.setEllipsize(TextUtils.TruncateAt.END);\n', '')
     helper = helper.replace('a.dp(', 'dp(').replace('a.dockOuter', 'dp(8)').replace('a.handler', 'host.handler()')
     helper = helper.replace('    private boolean aiMode, syncingAiInput;', """    private View key(String label, int width, Runnable click) {
